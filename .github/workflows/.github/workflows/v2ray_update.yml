@@ -1,0 +1,49 @@
+
+name: Proxy Radar V2Ray
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "30 3,7,11,15,19 * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: proxy-radar-v2ray
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Get project files
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install requirements
+        run: pip install -r requirements.txt
+
+      - name: Collect VLESS configs
+        run: python collector.py
+
+      - name: Check server ports
+        run: python tester.py
+
+      - name: Select new configs
+        run: python selector.py
+
+      - name: Publish to Telegram
+        run: python publisher.py
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          
