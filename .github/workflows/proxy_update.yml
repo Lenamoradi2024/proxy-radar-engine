@@ -1,0 +1,186 @@
+
+name: Proxy Radar - Daily Elite Proxies
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 9 * * *"
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Load project
+        uses: actions/checkout@v4
+
+      - name: Find and publish verified proxies
+        env:
+          BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python - <<'PY'
+          import os, json, time, hashlib
+          import urllib.request
+          from urllib.parse import urlsplit, parse_qs
+          from html import escape
+
+          source = "https://iwizard7.github.io/MTProxy_list/best.txt"
+          state_file = "proxy-radar-state.json"
+
+          if not os.environ.get("BOT_TOKEN") or not os.environ.get("CHAT_ID"):
+              raise SystemExit("Missing Telegram secrets")
+
+          request = urllib.request.Request(
+              source,
+              headers={"User-Agent": "ProxyRadar/1.0"}
+          )
+
+          with urllib.request.urlopen(request, timeout=30) as response:
+              lines = response.read().decode("utf-8").splitlines()
+
+          now = int(time.time())
+          try:
+              with open(state_file, "r", encoding="utf-8") as f:
+                  posted = json.load(f)
+          except (OSError, ValueError):
+              posted = {}
+
+          candidates = []
+          seen = set()
+
+          for line in lines:
+              url = line.strip().split()[0] if line.strip() else ""
+              if not url.startswith("tg://proxy?"):
+                  continue
+
+              if len(url) > 256:
+                  continue
+
+              params = parse_qs(urlsplit(url).query)
+              server = params.get("server", [""])[0]
+              port = params.get("port", [""])[0]
+              secret = params.get("secret", [""])[0]
+
+              if not server or not port.isdigit() or not secret:
+                  continue
+
+              if not 1 <= int(port) <= 65535:
+                  continue
+
+              key = hashlib.sha256(url.encode()).hexdigest()
+
+              if key in seen:
+                  continue
+              seen.add(key)
+
+              if now - posted.get(key, 0) < 7 * 86400:
+                  continue
+
+              candidates.append((url, server, port, key))
+
+              if len(candidates) == 3:
+                  break
+
+          if not candidates:
+              print("No new eligible proxies. Nothing published.")
+              raise SystemExit(0)
+
+          message = [
+              "<b>🟢 PROXY RADAR</b>",
+              "<code>FIND • TEST • CONNECT</code>",
+              "━━━━━━━━━━━━━━",
+              "💎 <b>گزینه‌های برتر MTProto</b>",
+              "🧪 تأییدشده در بررسی اخیر منبع",
+              ""
+          ]
+
+          keyboard = []
+
+          for index, (url, server, port, key) in enumerate(candidates, 1):
+              number = str(index).zfill(2)
+              message.extend([
+                  f"<b>◆ PROXY {number}</b>",
+                  f"🌐 <code>{escape(server)}:{port}</code>",
+                  f"⚡ <a href=\"{escape(url, quote=True)}\">اتصال مستقیم</a>",
+                  "━━━━━━━━━━━━━━"
+              ])
+
+              keyboard.append([
+                  {
+                      "text": f"⚡ اتصال {number}",
+                      "url": url,
+                      "style": "success"
+                  },
+                  {
+                      "text": f"📋 کپی {number}",
+                      "copy_text": {"text": url},
+                      "style": "danger"
+                  }
+              ])
+
+          message.extend([
+              "",
+              "🟢 وضعیت: تأییدشده در بررسی اخیر منبع",
+              "⏱️ وضعیت اتصال ممکن است تغییر کند.",
+              "🛡️ پروکسی عمومی، تضمین امنیت ندارد.",
+              "",
+              "<b>PROXY RADAR | FIND • TEST • CONNECT</b>"
+          ])
+
+          payload = {
+              "chat_id": os.environ["CHAT_ID"],
+              "text": "\n".join(message),
+              "parse_mode": "HTML",
+              "disable_web_page_preview": True,
+              "reply_markup": {"inline_keyboard": keyboard}
+          }
+
+          api_url = (
+              "https://api.telegram.org/bot"
+              + os.environ["BOT_TOKEN"]
+              + "/sendMessage"
+          )
+
+          data = json.dumps(payload).encode("utf-8")
+          req = urllib.request.Request(
+              api_url,
+              data=data,
+              headers={"Content-Type": "application/json"},
+              method="POST"
+          )
+
+          with urllib.request.urlopen(req, timeout=30) as response:
+              result = json.loads(response.read().decode("utf-8"))
+
+          if not result.get("ok"):
+              raise SystemExit("Telegram rejected the message")
+
+          for url, server, port, key in candidates:
+              posted[key] = now
+
+          posted = {
+              key: timestamp
+              for key, timestamp in posted.items()
+              if now - timestamp < 30 * 86400
+          }
+
+          with open(state_file, "w", encoding="utf-8") as f:
+              json.dump(posted, f, ensure_ascii=False, indent=2)
+
+          print("Published:", len(candidates), "proxies")
+          PY
+
+      - name: Save publication history
+        run: |
+          git config user.name "Proxy Radar Bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add proxy-radar-state.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Update proxy publication history"
+            git push
+          fi
