@@ -33,7 +33,6 @@ jobs:
           import time
           import hashlib
           import urllib.request
-          import urllib.error
           from urllib.parse import urlsplit, parse_qs
 
           TOKEN = os.environ["BOT_TOKEN"]
@@ -45,7 +44,6 @@ jobs:
           if not TOKEN or not CHAT:
               raise SystemExit("Telegram secrets are missing")
 
-          # Load previously published proxies
           try:
               with open(STATE, "r", encoding="utf-8") as f:
                   history = json.load(f)
@@ -54,7 +52,6 @@ jobs:
 
           now = int(time.time())
 
-          # Download ranked public proxy list
           req = urllib.request.Request(
               SOURCE,
               headers={"User-Agent": "ProxyRadar/1.0"}
@@ -97,7 +94,6 @@ jobs:
 
               seen.add(key)
 
-              # Do not republish within seven days
               if now - history.get(key, 0) < 7 * 86400:
                   continue
 
@@ -108,84 +104,77 @@ jobs:
 
           if not candidates:
               print("No new eligible proxies found.")
+
           else:
+              message = (
+                  "◆ <b>PROXY RADAR</b> ◆\n"
+                  "<b>Stay Connected. Stay Ahead.</b>\n"
+                  "پروکسی‌های منتخب تلگرام؛ "
+                  "انتخابی هوشمندانه برای اتصال آسان‌تر."
+              )
+
+              keyboard_rows = []
+
+              for index, (proxy_url, key) in enumerate(candidates, 1):
+                  message += f"\n\n<b>PROXY {index}</b>"
+
+                  keyboard_rows.append([
+                      {
+                          "text": "⚡ اتصال",
+                          "url": proxy_url,
+                          "style": "success"
+                      },
+                      {
+                          "text": "📋 کپی",
+                          "copy_text": {"text": proxy_url},
+                          "style": "primary"
+                      }
+                  ])
+
+              payload = {
+                  "chat_id": CHAT,
+                  "text": message,
+                  "parse_mode": "HTML",
+                  "reply_markup": {
+                      "inline_keyboard": keyboard_rows
+                  },
+                  "disable_web_page_preview": True
+              }
+
               api = (
                   "https://api.telegram.org/bot"
                   + TOKEN
                   + "/sendMessage"
               )
 
-              published = 0
+              data = json.dumps(payload).encode("utf-8")
 
-              for index, (proxy_url, key) in enumerate(candidates, 1):
+              request = urllib.request.Request(
+                  api,
+                  data=data,
+                  headers={"Content-Type": "application/json"},
+                  method="POST"
+              )
 
-                  # Fixed Proxy Radar advertising banner
-                  message = (
-                      "◆ <b>PROXY RADAR</b> ◆\n"
-                      "<b>Stay Connected. Stay Ahead.</b>\n"
-                      "پروکسی‌های منتخب تلگرام؛ "
-                      "انتخابی هوشمندانه برای اتصال آسان‌تر."
+              with urllib.request.urlopen(
+                  request, timeout=30
+              ) as response:
+                  result = json.loads(
+                      response.read().decode("utf-8")
                   )
 
-                  # Original green connect and red copy buttons
-                  keyboard = {
-                      "inline_keyboard": [[
-                          {
-                              "text": "⚡ اتصال",
-                              "url": proxy_url,
-                              "style": "success"
-                          },
-                          {
-                              "text": "📋 کپی",
-                              "copy_text": {"text": proxy_url},
-                              "style": "danger"
-                          }
-                      ]]
-                  }
-
-                  payload = {
-                      "chat_id": CHAT,
-                      "text": message,
-                      "parse_mode": "HTML",
-                      "reply_markup": keyboard,
-                      "disable_web_page_preview": True
-                  }
-
-                  data = json.dumps(payload).encode("utf-8")
-
-                  request = urllib.request.Request(
-                      api,
-                      data=data,
-                      headers={
-                          "Content-Type": "application/json"
-                      },
-                      method="POST"
+              if not result.get("ok"):
+                  raise SystemExit(
+                      "Telegram rejected the message: "
+                      + str(result)
                   )
 
-                  try:
-                      with urllib.request.urlopen(
-                          request, timeout=30
-                      ) as response:
-                          result = json.loads(
-                              response.read().decode("utf-8")
-                          )
+              for proxy_url, key in candidates:
+                  history[key] = now
 
-                      if result.get("ok"):
-                          history[key] = now
-                          published += 1
-                          print("Published proxy:", index)
-                      else:
-                          print("Telegram rejected proxy:", index)
+              print("One message published successfully.")
+              print("Total proxies:", len(candidates))
 
-                  except Exception as error:
-                      print("Could not publish proxy:", index, str(error))
-
-                  # Avoid sending messages too rapidly
-                  time.sleep(2)
-
-              print("Total published:", published)
-
-          # Keep recent publication history
           history = {
               key: timestamp
               for key, timestamp in history.items()
@@ -206,3 +195,4 @@ jobs:
             git commit -m "Update proxy publication history"
             git push
           fi
+          
