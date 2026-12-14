@@ -40,6 +40,7 @@ jobs:
 
           SOURCE = "https://iwizard7.github.io/MTProxy_list/best.txt"
           STATE = "proxy-radar-state.json"
+          COLOR_STATE = "proxy-radar-color.json"
 
           if not TOKEN or not CHAT:
               raise SystemExit("Telegram secrets are missing")
@@ -49,6 +50,19 @@ jobs:
                   history = json.load(f)
           except (OSError, ValueError):
               history = {}
+
+          try:
+              with open(COLOR_STATE, "r", encoding="utf-8") as f:
+                  color_data = json.load(f)
+          except (OSError, ValueError):
+              color_data = {}
+
+          next_copy_style = color_data.get(
+              "next_copy_style", "primary"
+          )
+
+          if next_copy_style not in ("primary", "danger"):
+              next_copy_style = "primary"
 
           now = int(time.time())
 
@@ -127,7 +141,7 @@ jobs:
                       {
                           "text": "📋 کپی",
                           "copy_text": {"text": proxy_url},
-                          "style": "primary"
+                          "style": next_copy_style
                       }
                   ])
 
@@ -172,8 +186,16 @@ jobs:
               for proxy_url, key in candidates:
                   history[key] = now
 
-              print("One message published successfully.")
+              if next_copy_style == "primary":
+                  next_copy_style = "danger"
+              else:
+                  next_copy_style = "primary"
+
+              color_data["next_copy_style"] = next_copy_style
+
+              print("Message published successfully.")
               print("Total proxies:", len(candidates))
+              print("Next copy button color:", next_copy_style)
 
           history = {
               key: timestamp
@@ -184,15 +206,17 @@ jobs:
           with open(STATE, "w", encoding="utf-8") as f:
               json.dump(history, f, ensure_ascii=False, indent=2)
 
+          with open(COLOR_STATE, "w", encoding="utf-8") as f:
+              json.dump(color_data, f, ensure_ascii=False, indent=2)
+
           PY
 
-      - name: Save publication history
+      - name: Save publication history and color
         run: |
           git config user.name "Proxy Radar Bot"
           git config user.email "actions@users.noreply.github.com"
-          git add proxy-radar-state.json
+          git add proxy-radar-state.json proxy-radar-color.json
           if ! git diff --cached --quiet; then
-            git commit -m "Update proxy publication history"
+            git commit -m "Update proxy history and button color"
             git push
           fi
-          
