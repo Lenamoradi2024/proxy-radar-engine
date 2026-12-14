@@ -1,0 +1,4 @@
+
+https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/verified/configs.txt
+https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/protocols/vless.txt
+https://raw.githubusercontent.com/morpheusadam/v2ray-config/main/subs/bundles/best.txt
