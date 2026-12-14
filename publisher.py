@@ -1,10 +1,14 @@
 
 import os
+import json
+import hashlib
 import requests
 from pathlib import Path
+from datetime import datetime, timezone
 
 ROOT = Path(__file__).parent
 CONFIG_FILE = ROOT / "selected-vless.txt"
+HISTORY_FILE = ROOT / "v2ray-history.json"
 
 BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
 CHAT_ID = os.environ["TELEGRAM_CHAT_ID"]
@@ -15,22 +19,26 @@ SUBSCRIPTION_URL = (
     "main/v2ray-subscription.txt"
 )
 
-def main():
-    if not CONFIG_FILE.exists():
-        raise FileNotFoundError("Selected configs not found")
 
+def config_id(config):
+    return hashlib.sha256(
+        config.strip().encode("utf-8")
+    ).hexdigest()
+
+
+def main():
     configs = [
         line.strip()
         for line in CONFIG_FILE.read_text(encoding="utf-8").splitlines()
         if line.strip().startswith("vless://")
-    ]
+    ][:3]
 
     if not configs:
-        print("No VLESS configs available")
+        print("No configs selected")
         return
 
-    if len(configs) > 3:
-        configs = configs[:3]
+    if not Path(SUBSCRIPTION_URL).exists():
+        pass
 
     message = (
         "🔥⚡ <b>PROXY RADAR</b> ⚡🔥\n\n"
@@ -69,7 +77,33 @@ def main():
     if not result.get("ok"):
         raise RuntimeError(result)
 
-    print("Telegram message sent successfully")
+    if HISTORY_FILE.exists():
+        history = json.loads(
+            HISTORY_FILE.read_text(encoding="utf-8")
+        )
+    else:
+        history = {"published": []}
+
+    published = set(history.get("published", []))
+
+    for config in configs:
+        published.add(config_id(config))
+
+    history["published"] = sorted(published)
+    history["last_publish_date"] = datetime.now(
+        timezone.utc
+    ).date().isoformat()
+
+    history["daily_count"] = history.get(
+        "daily_count", 0
+    ) + 1
+
+    HISTORY_FILE.write_text(
+        json.dumps(history, ensure_ascii=False, indent=2),
+        encoding="utf-8"
+    )
+
+    print("Message sent and history updated")
 
 
 if __name__ == "__main__":
